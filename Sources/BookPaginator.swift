@@ -21,22 +21,30 @@ enum BookPaginator {
 
         var result: [(String, String)] = []
         for (title, body) in sections {
-            let words = body.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-            guard !words.isEmpty else { continue }
+            // Keep line and stanza breaks rather than flattening the Psalm.
+            let tokens = body.split(separator: "\n", omittingEmptySubsequences: false)
+                .enumerated().flatMap { index, line -> [String] in
+                    (index == 0 ? [] : ["\n"]) + line.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+                }
+            guard !tokens.isEmpty else { continue }
             var chunk = ""
             var continued = false
-            for word in words {
-                let candidate = chunk.isEmpty ? word : chunk + " " + word
+            for word in tokens {
+                if word == "\n" {
+                    if !chunk.isEmpty { chunk += "\n" }
+                    continue
+                }
+                let candidate = chunk.isEmpty ? word : chunk + (chunk.hasSuffix("\n") ? "" : " ") + word
                 if fits(candidate) || chunk.isEmpty {
                     chunk = candidate
                 } else {
-                    result.append((continued ? title + " (continued)" : title, chunk))
+                    result.append((continued ? title + " (continued)" : title, chunk.trimmingCharacters(in: .whitespacesAndNewlines)))
                     continued = true
                     chunk = word
                 }
             }
             if !chunk.isEmpty {
-                result.append((continued ? title + " (continued)" : title, chunk))
+                result.append((continued ? title + " (continued)" : title, chunk.trimmingCharacters(in: .whitespacesAndNewlines)))
             }
         }
         return result

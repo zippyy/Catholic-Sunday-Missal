@@ -4,10 +4,18 @@ import SwiftUI
 struct SundayMissalApp: App {
     var body: some Scene {
         WindowGroup {
-            MissalReader()
+            reader
                 .preferredColorScheme(.light)
                 .statusBarHidden()
                 .persistentSystemOverlays(.hidden)
+        }
+    }
+
+    @ViewBuilder private var reader: some View {
+        if #available(iOS 27.0, *) {
+            MissalReader().modifier(DuoOuterCoverModifier())
+        } else {
+            MissalReader()
         }
     }
 }
@@ -19,26 +27,34 @@ struct MissalReader: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @StateObject private var readings = ReadingsLoader()
     @State private var section: ReaderSection = .missal
-    @State private var sunday = 0
+    @State private var sunday = Self.initialSunday
     @State private var page = 0
     @State private var fontSize: CGFloat = 19
     @State private var showContents = false
     @State private var showDate = false
     @State private var showSettings = false
-    @State private var showCover = false
+    @State private var showCover = true
+    @AppStorage("outerCoverEnabled") private var outerCoverEnabled = true
 
     private let calendar = Calendar(identifier: .gregorian)
-    private let gold = Color(red: 0.60, green: 0.39, blue: 0.14)
     private let leather = Color(red: 0.31, green: 0.23, blue: 0.19)
 
-    private var sundays: [Date] {
+    private static var allSundays: [Date] {
+        let calendar = Calendar(identifier: .gregorian)
         let first = calendar.date(from: DateComponents(year: 2026, month: 1, day: 1))!
         return (0..<365).compactMap { calendar.date(byAdding: .day, value: $0, to: first) }
             .filter { calendar.component(.weekday, from: $0) == 1 }
     }
+    private static var initialSunday: Int {
+        let today = Calendar(identifier: .gregorian).startOfDay(for: Date())
+        return allSundays.firstIndex { $0 >= today } ?? max(0, allSundays.count - 1)
+    }
+    private var sundays: [Date] { Self.allSundays }
     private var date: Date { sundays[sunday] }
     private var readingsURL: URL {
         let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = calendar
         f.dateFormat = "MMddyy"
         return URL(string: "https://bible.usccb.org/bible/readings/\(f.string(from: date)).cfm")!
     }
@@ -57,7 +73,7 @@ struct MissalReader: View {
         if readings.sections.isEmpty {
             return [("Sunday Readings", "Select a Sunday to begin.")]
         }
-        return [("Sunday Mass", date.formatted(date: .complete, time: .omitted))] + readings.sections
+        return [(readings.celebration ?? "Sunday Mass", date.formatted(date: .complete, time: .omitted))] + readings.sections
     }
 
     var body: some View {
@@ -71,39 +87,66 @@ struct MissalReader: View {
             let contentWidth = max(160, (bookWidth - (facing ? 35 : 10)) / (facing ? 2 : 1))
             let bookPages = buildPages(width: contentWidth, height: geometry.size.height)
             let maxPage = max(0, bookPages.count - 1)
+            let topClearance = max(landscape ? 10 : 72, geometry.safeAreaInsets.top + 8)
+            let bottomClearance = max(CGFloat(20), geometry.safeAreaInsets.bottom + 8)
+            let toolbarHeight = max(1, geometry.size.height - topClearance - bottomClearance)
 
             HStack(spacing: landscape ? 16 : 5) {
                 ZStack {
                     RoundedRectangle(cornerRadius: landscape ? 24 : 3)
                         .fill(leather)
                         .shadow(color: .black.opacity(0.4), radius: 10, y: 4)
-                    if showCover {
-                        coverView
+                    if showCover && !facing {
+                        MissalCoverArtwork(tapToOpen: true)
                             .padding(10)
                             .onTapGesture { showCover = false }
                     } else {
                         CurlBook(pages: bookPages, twoPage: facing, fontSize: fontSize, page: $page)
-                            .id("\(section.rawValue)-\(facing)-\(fontSize)-\(sunday)-\(readings.isLoading)-\(readings.sections.count)-\(readings.error ?? "")")
+                            .id("\(section.rawValue)-\(facing)-\(fontSize)-\(sunday)-\(readings.revision)-\(Int(contentWidth))-\(Int(geometry.size.height))")
                             .padding(landscape ? 12 : 0)
                     }
                 }
                 .frame(width: bookWidth)
                 .padding(.leading, landscape ? 18 : 0)
                 VStack(spacing: 0) {
-                    Spacer(minLength: landscape ? 10 : 72)
-                    tool("book.pages", label: "Contents") { showContents = true }
-                    tool("cross", label: "Prayers") { switchTo(.prayers) }
-                    tool("circle.hexagongrid", label: "Rosary") { switchTo(.rosary) }
-                    tool("book.closed", label: "Missal") { switchTo(.missal) }
-                    if section == .missal && readings.isLoading { ProgressView().tint(.brown) }
-                    if section == .missal && readings.error != nil { tool("arrow.clockwise", label: "Retry") { readings.load(readingsURL) } }
-                    if section == .missal { tool("calendar", label: "Sunday") { showDate = true } }
-                    if section == .missal { tool("text.book.closed", label: "Readings") { page = min(1, maxPage); showCover = false } }
-                    tool("textformat.size", label: "Text") { showSettings = true }
-                    tool("chevron.left", label: "Back") { page = max(0, page - step); showCover = false }
-                    tool("chevron.right", label: "Next") { page = min(maxPage, page + step); showCover = false }
-                    Spacer(minLength: 10)
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(spacing: 0) {
+                            tool("book.pages", label: "Contents") { showContents = true }
+                            tool("cross", label: "Prayers") { switchTo(.prayers) }
+                            tool("circle.hexagongrid", label: "Rosary") { switchTo(.rosary) }
+                            tool("book.closed", label: "Missal") { switchTo(.missal) }
+                            if section == .missal {
+                                tool("calendar", label: "Sunday") { showDate = true }
+                                // Retry and loading replace the Readings slot;
+                                // they never add a row or push Next off-screen.
+                                if readings.isLoading {
+                                    VStack(spacing: 5) {
+                                        ProgressView().tint(.brown)
+                                        Text("Loading").font(.system(size: 10, weight: .semibold))
+                                    }
+                                    .frame(maxWidth: .infinity, minHeight: 52)
+                                    .accessibilityLabel("Loading readings")
+                                } else if readings.error != nil {
+                                    tool("arrow.clockwise", label: "Retry") {
+                                        page = 0
+                                        readings.load(readingsURL, retry: true)
+                                    }
+                                } else {
+                                    tool("text.book.closed", label: "Readings") {
+                                        page = min(1, maxPage)
+                                        showCover = false
+                                    }
+                                }
+                            }
+                            tool("textformat.size", label: "Text") { showSettings = true }
+                            tool("chevron.left", label: "Back") { page = max(0, min(page, maxPage) - step); showCover = false }
+                            tool("chevron.right", label: "Next") { page = min(maxPage, page + step); showCover = false }
+                        }
+                    }
+                    .frame(height: toolbarHeight)
                 }
+                .padding(.top, topClearance)
+                .padding(.bottom, bottomClearance)
                 .foregroundStyle(Color(red: 0.28, green: 0.20, blue: 0.14))
                 .frame(width: toolbarWidth)
                 .background(Color(red: 0.96, green: 0.92, blue: 0.81), in: RoundedRectangle(cornerRadius: 25))
@@ -114,24 +157,27 @@ struct MissalReader: View {
                 LinearGradient(colors: [Color(red: 0.29, green: 0.18, blue: 0.12), Color(red: 0.45, green: 0.31, blue: 0.21), Color(red: 0.26, green: 0.17, blue: 0.12)], startPoint: .topLeading, endPoint: .bottomTrailing)
                     .ignoresSafeArea()
             )
-        }
-        .ignoresSafeArea()
-        .task(id: sunday) { readings.load(readingsURL) }
-        .sheet(isPresented: $showContents) {
-            NavigationStack {
-                List(sourceSections.indices, id: \.self) { i in
-                    Button(sourceSections[i].0) {
-                        let prefix = Array(sourceSections.prefix(i))
-                        let contentWidth: CGFloat = 350
-                        page = BookPaginator.paginate(prefix, width: contentWidth, height: 700, fontSize: fontSize).count
-                        showCover = false
-                        showContents = false
+            .onAppear { if facing { showCover = false } }
+            .onChange(of: facing) { _, isFacing in
+                showCover = !isFacing
+            }
+            .sheet(isPresented: $showContents) {
+                NavigationStack {
+                    List(sourceSections.indices, id: \.self) { i in
+                        Button(sourceSections[i].0) {
+                            let prefix = Array(sourceSections.prefix(i))
+                            page = min(maxPage, BookPaginator.paginate(prefix, width: contentWidth, height: geometry.size.height, fontSize: fontSize).count)
+                            showCover = false
+                            showContents = false
+                        }
                     }
+                    .navigationTitle("Contents")
+                    .toolbar { Button("Done") { showContents = false } }
                 }
-                .navigationTitle("Contents")
-                .toolbar { Button("Done") { showContents = false } }
             }
         }
+        .ignoresSafeArea()
+        .task(id: sunday) { page = 0; readings.load(readingsURL) }
         .sheet(isPresented: $showDate) {
             NavigationStack {
                 List(sundays.indices, id: \.self) { i in
@@ -158,6 +204,12 @@ struct MissalReader: View {
                         Button("Larger") { fontSize = min(30, fontSize + 2) }
                     }
                     .padding()
+                    if #available(iOS 27.0, *) {
+                        Toggle("Outer display cover", isOn: $outerCoverEnabled)
+                        Text("Unfolded Duo only. Requires camera permission and uses battery; no photos or video are recorded.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                     Spacer()
                 }
                 .padding()
@@ -185,27 +237,8 @@ struct MissalReader: View {
                 Text(label).font(.system(size: 10, weight: .semibold))
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 11)
+            .frame(minHeight: 52)
         }
     }
 
-    private var coverView: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color(red: 0.30, green: 0.12, blue: 0.10))
-            RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(gold, lineWidth: 2)
-                .padding(22)
-            VStack(spacing: 25) {
-                Image(systemName: "cross").font(.system(size: 45, weight: .ultraLight))
-                Text("SUNDAY MISSAL")
-                    .font(.system(size: 37, weight: .medium, design: .serif))
-                    .minimumScaleFactor(0.5)
-                    .lineLimit(1)
-                Text("2026").font(.system(size: 25, design: .serif))
-                Text("TAP TO OPEN").font(.caption).tracking(2)
-            }
-            .foregroundStyle(gold)
-        }
-    }
 }

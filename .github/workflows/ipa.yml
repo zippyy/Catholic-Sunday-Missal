@@ -20,6 +20,10 @@ jobs:
           test "$SDK" = "27.1" || { echo "ERROR: iOS 27.1 SDK required"; exit 1; }
       - name: Install XcodeGen
         run: brew install xcodegen
+      - name: Test USCCB parser with synthetic HTML
+        run: |
+          npm install --prefix "$RUNNER_TEMP/missal-parser" --no-save --no-package-lock linkedom@0.18.15
+          NODE_PATH="$RUNNER_TEMP/missal-parser/node_modules" node Tests/check_readings.cjs
       - name: Generate Xcode project
         run: xcodegen generate
       - name: Build iOS application

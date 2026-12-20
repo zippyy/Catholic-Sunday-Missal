@@ -20,7 +20,8 @@ struct CurlBook: UIViewControllerRepresentable {
         controller.dataSource = context.coordinator
         controller.delegate = context.coordinator
         context.coordinator.controller = controller
-        let start = twoPage ? (page / 2) * 2 : page
+        let valid = min(max(0, page), max(0, pages.count - 1))
+        let start = twoPage ? (valid / 2) * 2 : valid
         let first = context.coordinator.makePage(start)
         let visible = twoPage ? [first, context.coordinator.makePage(start + 1)] : [first]
         controller.setViewControllers(visible, direction: .forward, animated: false)
@@ -31,7 +32,8 @@ struct CurlBook: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIPageViewController, context: Context) {
         context.coordinator.parent = self
         let current = (controller.viewControllers?.first as? BookPageController)?.index ?? -1
-        let desired = twoPage ? (page / 2) * 2 : page
+        let valid = min(max(0, page), max(0, pages.count - 1))
+        let desired = twoPage ? (valid / 2) * 2 : valid
         if current != desired {
             let first = context.coordinator.makePage(desired)
             let visible = twoPage ? [first, context.coordinator.makePage(desired + 1)] : [first]
@@ -45,20 +47,20 @@ struct CurlBook: UIViewControllerRepresentable {
         init(_ parent: CurlBook) { self.parent = parent }
 
         func makePage(_ index: Int) -> BookPageController {
-            let item = index < parent.pages.count ? parent.pages[index] : ("", "")
-            return BookPageController(index: index, title: item.0, content: item.1, fontSize: parent.fontSize, blank: index >= parent.pages.count)
+            let item = parent.pages.indices.contains(index) ? parent.pages[index] : ("", "")
+            return BookPageController(index: index, title: item.0, content: item.1, fontSize: parent.fontSize, blank: !parent.pages.indices.contains(index))
         }
         func pageViewController(_ pageViewController: UIPageViewController, viewControllerBefore viewController: UIViewController) -> UIViewController? {
             guard let current = viewController as? BookPageController, current.index > 0 else { return nil }
             return makePage(current.index - 1)
         }
         func pageViewController(_ pageViewController: UIPageViewController, viewControllerAfter viewController: UIViewController) -> UIViewController? {
-            guard let current = viewController as? BookPageController, current.index + 1 < parent.pages.count + (parent.twoPage ? 1 : 0) else { return nil }
+            guard let current = viewController as? BookPageController, current.index + 1 < parent.pages.count + (parent.twoPage && parent.pages.count % 2 != 0 ? 1 : 0) else { return nil }
             return makePage(current.index + 1)
         }
         func pageViewController(_ pageViewController: UIPageViewController, didFinishAnimating finished: Bool, previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
             guard completed, let current = pageViewController.viewControllers?.first as? BookPageController else { return }
-            parent.page = current.index
+            parent.page = min(current.index, max(0, parent.pages.count - 1))
         }
         func pageViewController(_ pageViewController: UIPageViewController, spineLocationFor orientation: UIInterfaceOrientation) -> UIPageViewController.SpineLocation {
             return parent.twoPage ? .mid : .min

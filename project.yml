@@ -14,6 +14,7 @@ targets:
       path: Generated/SundayMissal-Info.plist
       properties:
         CFBundleDisplayName: Sunday Missal
+        NSCameraUsageDescription: "Show the missal cover on the outer display while reading on iPhone Duo. No photos or video are recorded."
         UILaunchScreen:
           UIColorName: ""
         UIRequiresFullScreen: false
