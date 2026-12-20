@@ -12,7 +12,7 @@ struct SundayMissalApp: App {
     }
 
     @ViewBuilder private var reader: some View {
-        if #available(iOS 27.0, *) {
+        if #available(iOS 27.1, *) {
             MissalReader().modifier(DuoOuterCoverModifier())
         } else {
             MissalReader()
@@ -204,7 +204,7 @@ struct MissalReader: View {
                         Button("Larger") { fontSize = min(30, fontSize + 2) }
                     }
                     .padding()
-                    if #available(iOS 27.0, *) {
+                    if #available(iOS 27.1, *) {
                         Toggle("Outer display cover", isOn: $outerCoverEnabled)
                         Text("Unfolded Duo only. Requires camera permission and uses battery; no photos or video are recorded.")
                             .font(.footnote)

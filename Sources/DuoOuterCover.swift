@@ -36,7 +36,7 @@ private final class CoverCaptureSession: ObservableObject, @unchecked Sendable {
     }
 }
 
-@available(iOS 27.0, *)
+@available(iOS 27.1, *)
 struct DuoOuterCoverModifier: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
