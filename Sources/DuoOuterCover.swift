@@ -94,7 +94,7 @@ struct MissalCoverArtwork: View {
                     .font(.system(size: 37, weight: .medium, design: .serif))
                     .minimumScaleFactor(0.5)
                     .lineLimit(1)
-                Text("2026").font(.system(size: 25, design: .serif))
+                Text("2026–2027").font(.system(size: 25, design: .serif))
                 if tapToOpen {
                     Text("TAP TO OPEN").font(.caption).tracking(2)
                 }
