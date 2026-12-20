@@ -42,7 +42,9 @@ struct MissalReader: View {
     private static var allSundays: [Date] {
         let calendar = Calendar(identifier: .gregorian)
         let first = calendar.date(from: DateComponents(year: 2026, month: 1, day: 1))!
-        return (0..<365).compactMap { calendar.date(byAdding: .day, value: $0, to: first) }
+        let end = calendar.date(from: DateComponents(year: 2028, month: 1, day: 1))!
+        let days = calendar.dateComponents([.day], from: first, to: end).day!
+        return (0..<days).compactMap { calendar.date(byAdding: .day, value: $0, to: first) }
             .filter { calendar.component(.weekday, from: $0) == 1 }
     }
     private static var initialSunday: Int {
@@ -180,7 +182,10 @@ struct MissalReader: View {
         .task(id: sunday) { page = 0; readings.load(readingsURL) }
         .sheet(isPresented: $showDate) {
             NavigationStack {
-                List(sundays.indices, id: \.self) { i in
+                List {
+                    ForEach([2026, 2027], id: \.self) { year in
+                        Section(String(year)) {
+                            ForEach(sundays.indices.filter { calendar.component(.year, from: sundays[$0]) == year }, id: \.self) { i in
                     Button(sundays[i].formatted(date: .complete, time: .omitted)) {
                         sunday = i
                         page = 0
@@ -188,7 +193,10 @@ struct MissalReader: View {
                         showDate = false
                     }
                 }
-                .navigationTitle("2026 Sundays")
+                    }
+                    }
+                    }
+                .navigationTitle("Sunday Readings")
                 .toolbar { Button("Done") { showDate = false } }
             }
         }
